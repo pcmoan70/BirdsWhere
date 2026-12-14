@@ -155,7 +155,7 @@ holding a button:
 |---|---|
 | the **Maps & overlays…** row in the bird button's quick panel (or tap the button at the top of that popup) | hide/show all ticked overlays in one go (the row and the bird button turn orange while they're suspended) |
 | the **🔍** search button | the **stored locations** popup |
-| the **locate crosshair** | continuous **GPS-follow** (hold again = red read cursor) |
+| the **locate crosshair** | the **My position** popup: *Track: draw my path* (on/off), *Centre the map on my position* (starts GPS-follow), *Stop following* while it runs |
 | the **Settings ⚙** gear | the full **Settings** panel (a *tap* gives the quick panel instead) |
 | the **⤓ offline-maps** button | the offline-areas manager |
 | the **Points** button | the point-lists admin |
@@ -220,6 +220,11 @@ are unaffected while it is on. A species is recognised from its genus (all 1 968
 seven families ship with the app, `app/butterfly-genera.json`), with each record's family — or
 iNaturalist's taxon ancestry — as the fallback. It marks the funnel orange whenever it is set and
 is cleared by the funnel's clear-all.
+
+**Update from the list page.** While anything has been fetched, a **✓** sits in the same row (v2261): a
+tap brings every fetched area up to today, exactly like the map's ✓ (it blinks while it runs), and the
+list is then rebuilt from the fresh observations; hold it for the update settings (overlap days,
+only the areas in view).
 
 **Sorting and what the list contains.** Beside the funnel sit two buttons, in the species table and
 the Images view alike: a **probability sort toggle** (↓ commonest first, ↑ rarest first — one tap
@@ -670,7 +675,7 @@ filter funnel and the red × are **not** in the legend — they sit on the map a
 the minimised legend, sort order — and deleted species are kept), but the observations fetched last
 time **come back on the map**, with their fetched-area squares and the ✓ update button, and stay until
 the red × removes them (Settings → Fetching & detections → **Show the last session's observations on
-open**, on by default; off = the app opens with no fetched observations). The saved point lists come back exactly as they were: the ticked lists, their tag
+open**, on by default; off = the app opens with no fetched observations). The saved point lists come back exactly as they were (the ticked ones a moment after the map, read from the device once it is up): the ticked lists, their tag
 chips and per-list funnels, and the legend's points-view selection (an isolated list or value) are all
 kept, so the map shows the same dots as when it was closed; "Fetch on open" is the only start-up fetch.
 
@@ -1068,7 +1073,7 @@ Right-click / long-press / tap any species name for a menu **led by the species 
   **Settings → Distribution**
   picks which opens first, model by default, each falling back to the other when it has nothing for the
   species, Wikipedia also when offline; the Wikipedia dialog links to the model map), **Migration**,
-  **Images** (Macaulay Library, birds), **Audio** (v2210: the bird's preselected Xeno-canto clips in the app — up to two A-grade recordings per kind of voice, tap a sonogram to play, hold it (or shift-click / right-click / two-finger click on a desktop) to play on repeat (↻ badge; v2220–v2221), any tap or hold stops it — with the link to all its recordings on Xeno-canto at the bottom; animals; v2215: the clips you play and their sonograms are kept on the device — a 160-entry, version-independent service-worker cache, Settings → Storage → *Recordings (Xeno-canto)* — so they play offline; v2219: the name line with its × stays pinned while the panel scrolls; v2232: that name is a search box — tap it, type a few letters of a name in your language, your second language or Latin (fuzzy: a letter or two off still hits) and pick another species, and the panel reopens for it; v2257: the Audio window stays up through map taps and other menus — only its × closes it; on the compare card the recordings sit in a row of the trait table, the clips in columns under the two pinned names), **More of these**, **Wikipedia**,
+  **Images** (Macaulay Library, birds), **Audio** (v2210: the bird's preselected Xeno-canto clips in the app — up to two recordings per kind of voice, A grade first (v2270: a bird with no A recording gets its best B, C … ones, the grade in the caption; 10 124 species, every species in the taxonomy matched, genus moves included), tap a sonogram to play, hold it (or shift-click / right-click / two-finger click on a desktop) to play on repeat (↻ badge; v2220–v2221), any tap or hold stops it — with the link to all its recordings on Xeno-canto at the bottom; animals; v2215: the clips you play and their sonograms are kept on the device — a 160-entry, version-independent service-worker cache, Settings → Storage → *Recordings (Xeno-canto)* — so they play offline (v2269: Xeno-canto stopped sending CORS headers, so a clip is stored as an opaque whole download; Chrome, Edge and other Chromium browsers play it offline, and opening a bird's Audio panel or compare card stores all its clips at once, not on a Save-Data connection; a clip and its sonogram are kept and dropped together, 400 entries; Firefox never routes audio through the service worker and Safari cannot play an opaque clip, so they stream and need a connection; a stored copy that will not play is dropped and the clip streamed); v2219: the name line with its × stays pinned while the panel scrolls; v2232: that name is a search box — tap it, type a few letters of a name in your language, your second language or Latin (fuzzy: a letter or two off still hits) and pick another species, and the panel reopens for it; v2257: the Audio window stays up through map taps and other menus — only its × closes it; on the compare card the recordings sit in a row of the trait table, the clips in columns under the two pinned names), **More of these**, **Wikipedia**,
   then **Family** and the group-specific references: **Macaulay Library** photos/audio (narrowed to the
   observation's season — a ±1-month `beginMonth`/`endMonth` window — so images match the time of
   year) and **eBird photos** for birds, **Kew POWO** for plants, **Animal Diversity Web** for
@@ -1077,7 +1082,8 @@ Right-click / long-press / tap any species name for a menu **led by the species 
 - **Lists & actions** — **Show only this species** (when it has observations plotted: isolates that
   species on the map + detections list, like a legend selection; tap again on the same species to show
   everything), **＋ Add to species list…** with **Add point to list…** directly under it (for a
-  record), then state-showing **toggles**: **Interesting** (★), **Year list** and **Life
+  record: after the list is picked, a form opens prefilled with the record's name, count, date, observer,
+  locality, note and tags — relabel any of them, then **Save**; Cancel / × files nothing), then state-showing **toggles**: **Interesting** (★), **Year list** and **Life
   list** (each coloured when the species is in that set, greyed when not).
 - **This observation** (bottom, when opened from a record with a location) — **Show on map**,
   **Navigate here** and **Add to route**.
@@ -1212,7 +1218,7 @@ habitat model puts above 0 % at your point/week and ranks them by local likeliho
   cards**: the species itself first (marked by a thicker green frame), then left to right by Score, wrapping
   onto further rows (two per row on narrow phones). Each card carries the Wikipedia/Commons lead photo
   with its credit, the name, the scientific name and **Match · misID · Here · Score** as small bars;
-  tapping a look-alike (card or table row) offers **⇆ Compare … side by side** (the compare card) or that bird's own With Experimental on, the compare card ends with **Recordings** (v2209): up to two Xeno-canto A-grade clips per voice for each bird, side by side by kind of voice (song, calls, alarm, flight, drumming, young birds, other) from the index `app/xc/<first char>.csv` (`tools/sound/xc_clips.py`, built from the archive's Darwin Core metadata since the Xeno-canto API now needs a key); the sonogram is the button (tap to play, tap again to stop, one clip at a time, streamed from xeno-canto.org), and each clip shows its XC number, recordist and licence and links its page.
+  tapping a look-alike (card or table row) offers **⇆ Compare … side by side** (the compare card) or that bird's own With Experimental on, the compare card ends with **Recordings** (v2209): up to two Xeno-canto clips per voice for each bird, best grade first (v2270), side by side by kind of voice (song, calls, alarm, flight, drumming, young birds, other) from the index `app/xc/<first char>.csv` (`tools/sound/xc_clips.py`, built from the archive's Darwin Core metadata since the Xeno-canto API now needs a key); the sonogram is the button (tap to play, tap again to stop, one clip at a time, streamed from xeno-canto.org), and each clip shows its XC number, recordist and licence and links its page.
   **☰ Species menu**. The footer explains the columns, including how Match compares the names (the cosine of their
   BioCLIP 2 embedding vectors). **Settings → Confusion species** switches between
   *Photo cards* (default) and the *Table*; offline the table is used automatically, and each popup has a
@@ -1288,7 +1294,12 @@ an **eBird Record Format CSV** ready for [ebird.org/import](https://ebird.org/im
 
 ## Country resources & place links
 
-- **Map right-click / long-press menu** — *Add point*, *Share point*, *Save location*, *Navigate
+- **Map right-click / long-press menu** — under the place name and coordinates: the **sunrise / sunset**
+  estimate (on-device) and, at the coast, **today's tides** on two rows lined up as a grid — one wave and the low-water times,
+  then three waves and the high-water times; point at a time for its height above mean sea level (v2272–v2273; same
+  local time as the sun line). Norway and Svalbard come from Kartverket's tide service (harbour predictions,
+  fjords included), everywhere else from Open-Meteo's marine model (~8 km cells: none inland or in narrow fjords — a
+  model estimate, not for navigation); needs a connection, and no line shows inland or offline. Then *Add point*, *Share point*, *Save location*, *Navigate
   here*, *Add to route*, **Radar** (Europe, with *Experimental features* on — opens
   [Migration Aloft](https://pcmoan70.github.io/BirdsWhere-aloft/), the weather-radar migration map),
   **3-D terrain** (Norway, with *Experimental features* on — see below; for both, a point on an
@@ -1319,13 +1330,13 @@ an **eBird Record Format CSV** ready for [ebird.org/import](https://ebird.org/im
 
 - **Locate me** (crosshair, top-left): **tap** = locate once (blinks blue while finding you,
   then the map jumps to your position and opens the **map-point popup** there for a quick fetch —
-  even when a saved point or plotted dot sits at that spot); **hold** (or right-click) = continuous **GPS-follow /
-  tracking** — the button **pulses blue**, the blue cross at your position **blinks once a second**, and the map re-centres (keeping your zoom) as you move,
-  live-updating distance sorts; the legend re-renders **once a minute** for the observations in view (the usual "2 s after the map stands still" rule is off while the map follows you, v2240); hold again for the **red read cursor** (a fixed centre cursor: pan
-  a plotted dot, map point or eBird hotspot under it to open it); a tap in either state turns it off.
+  even when a saved point or plotted dot sits at that spot); **hold** (or right-click) = the **My position** popup (v2265): a
+  **Track: draw my path** tick (the same switch as the Settings one below), **Centre the map on my position**
+  (starts continuous **GPS-follow / tracking**, or centres again in trace mode) and, while it runs, **Stop following**. In GPS-follow the button **pulses blue**, the blue cross at your position **blinks once a second**, and the map re-centres (keeping your zoom) as you move,
+  live-updating distance sorts (**drag the map** while it follows you and it stops centring — **trace mode**, the button goes steady blue, your position and track keep moving while the map stays where you put it; **tap** the crosshair to centre again, v2258); the legend re-renders **once a minute** for the observations in view (the usual "2 s after the map stands still" rule is off while the map follows you, v2240); a tap while centred turns it off.
 - **GPS track** — Settings → Lists & sharing → **Record a track while GPS tracking**: while GPS-follow is
   on, your route is drawn on the map (a fix counts when it is within 50 m accuracy and 5 m from the
-  last). The track so far survives a reload and continues on the next tracking. When tracking stops a
+  last). The track so far survives a reload; the switch is also the **Track: draw my path** tick in the crosshair's hold popup. When following starts (or the track is switched on) with an old track still stored, the save / discard dialog below comes first — the × keeps it and the new route continues it (v2265). When tracking stops a
   dialog offers **Save track** (named "Track <date time>" by default) or **Discard**; the × keeps it for
   later. A saved track is a point list holding the line plus its start and end points; lists can hold
   lines (KML `LineString`) the way they hold areas — imported, drawn, exported and synced with the list.
@@ -1377,6 +1388,15 @@ covers the zoom levels from the current view down to the chosen max, **plus a fe
 so the area still draws when you zoom out, and it is stored against the basemap actually on screen (a
 key-less Voyager/MapTiler choice draws Streets). Offline the map keeps working for every basemap the
 app can draw.
+
+**Poor-coverage spots** (v2267) — wherever map tiles fail to load (no signal, a dead connection),
+the spot is noted on this device: the failed tile's cell (a z13 tile, or 4 levels above a deeper
+failure) with the deepest zoom that failed there, at most 300 cells, never synced. Once the map has
+loaded for 10 s without an error on a working connection (at start, on reconnect, or when tiles come
+back), the app asks once: **⬇ Download** saves every noted spot not already in a downloaded area as one
+offline area named *Poor coverage* + the date — its cells show as small frames and it is listed,
+re-downloaded and deleted like any other area; **Later** (or ×) asks again next session or when new
+spots are noted; **Forget them** clears the notes.
 
 **Google Drive sync** — an optional **manual, one-shot** sync: tapping *Synchronize* opens a small
 dialog to pick **which categories** travel (Settings · Point lists · Trips · Checklists · Fetched
@@ -1483,9 +1503,10 @@ the one thing left out by default — they are much the largest thing the app ho
 - **Persistence** — settings, view, species/year/life lists, checklists, points and plotted
   detections survive across visits. Small settings live in **localStorage**; bulky per-list data
   (saved sets, detections) lives in **IndexedDB** to avoid the ~5 MB cap. Saved point lists load **lazily**: at start only
-  one small index (each list's name, fields and point count) and the ticked lists are read; an unticked list stays on
-  disk until something needs it — ticking it, opening it, the Points panel's search, a sync or a backup — so many
-  large lists do not slow the start or the first minute after it. Long lists (species table, observation
+  one small index (each list's name, fields and point count) is read before the map is drawn; the ticked lists are
+  read right after and drawn in one go when the last is in, and an unticked list stays on disk until something needs
+  it — ticking it, opening it, the Points panel's search, a sync or a backup — so many large lists do not slow the
+  start or the first minute after it. Long lists (species table, observation
   list, legend) show their first rows at once and fill in the rest in the background.
   **Settings → Storage** lists every cache with its count and size — **Fetched observations**
   (every location's downloaded observations, kept on the device until you clear them: one

@@ -521,11 +521,14 @@ window.AppPoints = (function () {
   // store too), re-serialise each one for its change signature and walk every record — the
   // same cost for a list never shown as for the one on screen. Now ONE small record
   // ("ptidx": every list's fields except the points, its point count and its signature)
-  // sits beside the lists' data ("pts:<name>"). At start the index and the TICKED lists are
-  // read; the rest are stubs (`_lazy`, points empty, `_n` = count from the index) that are
+  // sits beside the lists' data ("pts:<name>"). At start only the index is read; every list is
+  // a stub (`_lazy`, points empty, `_n` = count from the index) whose records are
   // read only when something needs their content: ticking, a tap on the list, the all-lists
   // search, sync / backup / import (whenAllLoaded) — never in the background (owner,
-  // 2026-10-25: "no need to load lists until content is needed"). A stub's record is never
+  // 2026-10-25: "no need to load lists until content is needed"). The TICKED lists were read
+  // in full before the page was drawn until v2271; now they are stubs too and renderMapPoints
+  // loads them once the app is up (owner, 2026-12-07: "just fetch the list names first and
+  // when user activates a list, load that list"). A stub's record is never
   // written or retired (see persistMpSets). Until v2195 the index was one "ptm:<name>" record
   // per list, read one after the other at start, and a background fill read every list
   // 1.5 s after the app was up — about two seconds of main-thread work on a phone.
@@ -579,10 +582,14 @@ window.AppPoints = (function () {
           putIndex();
         });
       }
-      if (shownColls[c.name]) { try { renderMapPoints(); } catch (e) {} }
+      // ticked: redraw — once, when the last ticked list still being read is in (a start with several ticked)
+      if (shownColls[c.name] && !mpCollections.some(function (x) { return x && x._loading && shownColls[x.name]; })) { try { renderMapPoints(); } catch (e) {} }
       try { onListLoaded(c); } catch (e) {}
       settleLoaded();
-    }, function () { hide(c, "_loading", null); hide(c, "_fails", (c._fails || 0) + 1); });
+    }, function () {
+      hide(c, "_loading", null); hide(c, "_fails", (c._fails || 0) + 1);
+      if (shownColls[c.name] && !mpCollections.some(function (x) { return x && x._loading && shownColls[x.name]; })) { try { renderMapPoints(); } catch (e) {} }   // the others' redraw waited for this one
+    });
     hide(c, "_loading", pr);
     return pr;
   }
@@ -634,12 +641,10 @@ window.AppPoints = (function () {
         if (pm0 && pm0.name === ptmKeys[q].slice(4) && !mpIndex.lists[pm0.name]) { mpIndex.lists[pm0.name] = pm0; idxDirty = true; }
       }
       Object.keys(mpIndex.lists).forEach(function (n) { if (!have["pts:" + n]) { delete mpIndex.lists[n]; idxDirty = true; } });   // an entry without data says nothing
-      var shownNow = Object.create(null);
-      (window.GeoState.get("mapPointsShownColls", []) || []).forEach(function (n) { shownNow[n] = 1; });
       var out = [], needMeta = [];
       for (var j = 0; j < ptsKeys.length; j++) {
         var key = ptsKeys[j], nm = key.slice(4), meta = mpIndex.lists[nm] || null;
-        if (meta && meta.name === nm && !shownNow[nm]) {             // not shown → a stub now, the records later
+        if (meta && meta.name === nm) {             // a stub now, the records later (a ticked one right after start: renderMapPoints)
           var stub = {}; Object.keys(meta).forEach(function (k) { if (k !== "n" && k !== "sig") stub[k] = meta[k]; });
           stub.points = [];
           hide(stub, "_lazy", true); hide(stub, "_n", +meta.n || 0); hide(stub, "_key", key);
@@ -768,7 +773,10 @@ window.AppPoints = (function () {
   }
   function writeIfChanged(c, fast) {
     if (isViewOnly(c)) return null;   // never stored
-    if (fast && !shownColls[c.name] && mpCheap[c.name] === cheapSig(c)) return null;
+    // Shown lists too (owner, 2026-11-15: "storing an observation into a list takes a very long time, it should be
+    // immediate"): signing every ticked list on every save was most of an add's time with big lists ticked — an
+    // edit that keeps the count is written by the full check a few seconds later (or at once when the app is hidden).
+    if (fast && mpCheap[c.name] === cheapSig(c)) return null;
     var sig;
     try { sig = fullSig(c); } catch (e) { sig = null; }
     mpCheap[c.name] = cheapSig(c);
@@ -3380,7 +3388,7 @@ window.AppPoints = (function () {
   }
   function renderMapPoints() {
     if (!getMap()) return;
-    mpCollections.forEach(function (c) { if (c && c._lazy && shownColls[c.name]) hydrateOne(c); });   // ticked while still a stub → load it now (it redraws when in)
+    mpCollections.forEach(function (c) { if (c && c._lazy && shownColls[c.name] && (c._fails || 0) < 3) hydrateOne(c); });   // ticked while still a stub → load it now (it redraws when in)
     mpWatchMoves();
     clearSpider();            // any open fan-out refers to markers about to be replaced
     ensureMpLayer().clearLayers();

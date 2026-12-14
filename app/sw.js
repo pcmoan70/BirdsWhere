@@ -21,14 +21,14 @@
  *
  * Bump VERSION to invalidate all caches on the next deploy.
  */
-var VERSION = "v2257";
+var VERSION = "v2273";
 // The changelog shown under the lit "Reload to update" button in Settings.
 // THIS RELEASE ONLY — replace it wholesale on every version bump, never append.
 // A returning user wants to know what the update they are about to install changes,
 // not a scroll of things they already have; the feature history lives in Settings →
 // What's new, and the full record in CHANGES.md.
 var NOTES = [
-  "\u2022 The Audio window no longer closes by itself: it stays up through map taps and other menus until you press its \u00d7."
+  "\u2022 Tides in the map menu are easier to read: two rows lined up as a grid \u2014 one wave with the low-water times, three waves with the high-water times."
 ].join("\n");
 // RC channel isolation: an RC deployment (SW served from a "…-rc/" path) shares the
 // browser ORIGIN with production, so its caches must be namespaced — and its activate
@@ -60,8 +60,8 @@ function tileShard(url) { var h = 0; for (var i = 0; i < url.length; i++) h = (h
 // Cleared from Settings → Storage → "Species photos".
 var IMG_CACHE = "species-images";
 var IMG_CAP = 1500;
-var XC_CACHE = "xc-clips";   // Xeno-canto clips (CORS, sized) and their sonograms (opaque), kept across versions so the compare card plays offline (owner, 2026-10-29)
-var XC_CAP = 160;
+var XC_CACHE = "xc-clips";   // Xeno-canto clips and their sonograms, kept across versions so the clips play offline (owner, 2026-10-29); opaque since v2269 (older clips: CORS, sized)
+var XC_CAP = 400;   // entries: a clip and its sonogram are two, trimmed together
 var API_CACHE = RC_TAG + "api-" + VERSION;       // geocode / overpass / species lookups
 var META_CACHE = "meta-config";         // version-independent: holds the user's cache-cap setting
 // Files handed to us by the Android share sheet. The share target is a POST, which cannot be
@@ -461,7 +461,7 @@ self.addEventListener("fetch", function (event) {
     event.respondWith(cacheFirstCapped(req, IMG_CACHE, IMG_CAP));
     return;
   }
-  if (url.hostname === "xeno-canto.org" && (/\/download$/.test(url.pathname) || /\/ffts\//.test(url.pathname) || /\/spectrograms\//.test(url.pathname))) {
+  if (url.hostname === "xeno-canto.org" && url.search.indexOf("live=1") < 0 && (/\/download$/.test(url.pathname) || /\/ffts\//.test(url.pathname) || /\/spectrograms\//.test(url.pathname))) {
     event.respondWith(xcResponse(req));
     return;
   }
@@ -650,25 +650,37 @@ function tileResponse(req) {
 // race. Opaque (no-cors) responses have status 0 and MUST still be cached — every
 // cross-origin tile is opaque, so this is what makes the map work offline; a
 // visible (CORS/same-origin) error is skipped because res.ok is false.
-// A clip or sonogram from Xeno-canto, cache-first and capped: fetched WHOLE (the audio element asks for
-// byte ranges; a cached 206 would be a broken clip), the audio in CORS mode (it allows it: a real,
-// sized response, no opaque padding of the quota), the sonogram no-cors (it does not: opaque).
+// A clip or sonogram from Xeno-canto, cache-first and capped, both fetched WHOLE in no-cors mode (opaque: xeno-canto
+// sends no CORS header on /download since about 2026-12). A whole opaque clip answers the audio element's range
+// request (Chromium plays, seeks and loops it offline); a cached 206 would be a broken clip. Browsers whose audio
+// loads skip the service worker (Firefox) or cannot play an opaque clip ask with ?live=1, which bypasses this.
+// ?keep=1 is the page storing a species' clips ahead of time: answered (empty) once the clip is in the store, so the page
+// fetches them one after another.
 function xcResponse(req) {
-  var url = req.url.split("#")[0], audio = /\/download$/.test(url);
+  var keep = /[?&]keep=1/.test(req.url), url = req.url.split("#")[0].replace(/\?keep=1$/, "");
   return caches.open(XC_CACHE).then(function (cache) {
     return cache.match(url).then(function (hit) {
-      if (hit) return hit;
-      return fetch(new Request(url, { mode: audio ? "cors" : "no-cors" })).then(function (res) {
-        if (!res) return res;
-        if (audio && res.ok) {   // stored with its size: xeno-canto does not expose Content-Length to CORS, and Settings → Storage sums it
-          res.clone().arrayBuffer().then(function (buf) {
-            var h = new Headers(res.headers); h.set("content-length", String(buf.byteLength));
-            return cache.put(url, new Response(buf, { status: 200, statusText: res.statusText, headers: h }));
-          }).then(function () { queueTrim(XC_CACHE, cache, XC_CAP); }).catch(function () {});
-        } else if (res.type === "opaque") cache.put(url, res.clone()).then(function () { queueTrim(XC_CACHE, cache, XC_CAP); });
-        return res;
+      if (hit) return keep ? new Response("") : hit;
+      return fetch(new Request(url, { mode: "no-cors" })).then(function (res) {
+        var put = res && (res.type === "opaque" || res.ok) ? cache.put(url, res.clone()).then(function () { queueTrim(XC_CACHE, cache, XC_CAP, xcTrim); }).catch(function () {}) : null;
+        return keep ? Promise.resolve(put).then(function () { return new Response(""); }) : res;
       });
     });
+  });
+}
+// The recording number in a clip or sonogram URL (/<nr>/download, /spectrograms/<h>/<nr>/…, /ffts/XC<nr>-…).
+function xcNr(u) { var m = /\/(\d+)\/download|\/spectrograms\/[^/]+\/(\d+)\/|\/ffts\/XC(\d+)/.exec(u); return m ? (m[1] || m[2] || m[3]) : u; }
+// FIFO like trim(), but a recording's clip and sonogram leave together (owner, 2026-12-05: "making sure both are available").
+function xcTrim(cache, max) {
+  return cache.keys().catch(function () { return null; }).then(function (keys) {
+    if (!keys || keys.length <= max) return;
+    var gone = Object.create(null), n = keys.length, dels = [];
+    for (var i = 0; i < keys.length && n > max; i++) {
+      var nr = xcNr(keys[i].url); if (gone[nr]) continue;
+      gone[nr] = true;
+      keys.forEach(function (k) { if (xcNr(k.url) === nr) { dels.push(cache.delete(k)); n--; } });
+    }
+    return Promise.all(dels).catch(function () {});
   });
 }
 function cacheFirstCapped(req, cacheName, max) {
@@ -697,7 +709,7 @@ function cacheFirstCapped(req, cacheName, max) {
 // trim queued for shard A be coalesced into shard B's pending pass, so A could sit over its cap.
 var trimChains = {};   // cacheName -> { trimming: tail promise | null, pending: bool }
 
-function queueTrim(cacheName, cache, max) {
+function queueTrim(cacheName, cache, max, fn) {
   var st = trimChains[cacheName] || (trimChains[cacheName] = { trimming: null, pending: false });
   if (st.trimming) {
     // A trim is running; queue at most one follow-up pass behind it.
@@ -705,10 +717,10 @@ function queueTrim(cacheName, cache, max) {
     st.pending = true;
     st.trimming = st.trimming.then(function () {
       st.pending = false;
-      return trim(cache, max);
+      return (fn || trim)(cache, max);
     });
   } else {
-    st.trimming = trim(cache, max);
+    st.trimming = (fn || trim)(cache, max);
   }
   // Whichever branch set the tail, clear it once the chain drains. New work
   // arriving meanwhile reassigns the tail to a later promise, so this only

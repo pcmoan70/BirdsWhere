@@ -191,6 +191,7 @@
     probHueColor: probHueColor, showDetRowMenu: showDetRowMenu, speciesName: speciesName, t: t, wireHoldButton: wireHoldButton,
     wireSpeciesPicker: wireSpeciesPicker, wireYearProbTips: wireYearProbTips, xenoCantoUrl: xenoCantoUrl,
     loadSpPhoto: window.AppSpImages.loadSpPhoto, spImagesPrefetch: window.AppSpImages.spImagesPrefetch, spImgStore: window.AppSpImages.spImgStore,
+    predictWeek: predictWeek, predictAllWeeks: predictAllWeeks,
     getCurrentSpView: function () { return currentSpView; }, getLabelsByKey: function () { return labelsByKey; },
     getSpgHoldAt: function () { return spgHoldAt; }, getScriptBase: function () { return SCRIPT_BASE; },
   });
@@ -554,6 +555,8 @@
       nav:      '<path d="M21 3 3 10.7l7.3 2.9 2.9 7.3z"/>',
       sun:      '<circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.4M12 19.1v2.4M2.5 12h2.4M19.1 12h2.4M5 5l1.7 1.7M17.3 17.3 19 19M19 5l-1.7 1.7M6.7 17.3 5 19"/>',
       moon:     '<path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 7.5 7.5 0 1 0 20 14.5z"/>',
+      tideLow:  '<path d="M2 15c2.5-2.7 5-2.7 7.5 0s5 2.7 7.5 0c1.6-1.7 3.3-2.2 5-1.4"/>',                       // one wave: low water
+      tideHigh: '<path d="M2 7c2.5-2.7 5-2.7 7.5 0s5 2.7 7.5 0c1.6-1.7 3.3-2.2 5-1.4M2 12.5c2.5-2.7 5-2.7 7.5 0s5 2.7 7.5 0c1.6-1.7 3.3-2.2 5-1.4M2 18c2.5-2.7 5-2.7 7.5 0s5 2.7 7.5 0c1.6-1.7 3.3-2.2 5-1.4"/>',   // three: high water
       back:     '<path d="M14.5 5.5 8 12l6.5 6.5"/>',
       hourglass:'<path d="M6 2h12M6 22h12M8 2v4l4 6 4-6V2M8 22v-4l4-6 4 6v4"/>',
       // Navigation/send arrow with a "+" — "add to route".
@@ -735,7 +738,11 @@
   // The ↻ "update fetched areas" button (right side) — shown only once something has
   // been fetched (there are areas to bring up to date).
   var areaUpdateCtrlEl = null;
-  function updateAreaUpdateCtrl() { if (areaUpdateCtrlEl) areaUpdateCtrlEl.style.display = (fetchedAreas && fetchedAreas.length) ? "" : "none"; }
+  function updateAreaUpdateCtrl() {
+    var on = !!(fetchedAreas && fetchedAreas.length);
+    if (areaUpdateCtrlEl) areaUpdateCtrlEl.style.display = on ? "" : "none";
+    var lb = document.getElementById("sp-reload-btn"); if (lb) lb.style.display = on ? "" : "none";   // the list page's ✓ follows the map's
+  }
   // Step the H3 detail offset (range/richness overlay) finer/coarser, -2..+2.
   function adjustH3Detail(delta) {
     var v = Math.max(-2, Math.min(2, (hiResFactor | 0) + delta));
@@ -1506,6 +1513,11 @@
   // Position indicators: a red plus marks where you were when you tapped the
   // crosshairs (a snapshot); a blue plus follows the live GPS position.
   var posMarker = null, posFixedMarker = null, posWatching = false, posCentered = false;
+  // GPS follow has two modes (owner, 2026-11-08: "a centered mode and a mode where the track is traced out
+  // but without centering"): posFollowFree = false → the map re-centres on every fix; true → the map
+  // stays where the user put it while the marker and the track keep moving. A hand drag switches to
+  // free; a tap on the crosshair centres again; a tap while centred turns tracking off.
+  var posFollowFree = false;
   var posLastLegLL = null;    // last position the legend distance sort + "Birds close by" re-sorted at (≥50 m gate)
   var posLastListLL = null;   // last position a distance-sorted LIST recalculated at (≥100 m gate — driving)
   function livePosIcon(kind) {
@@ -1631,7 +1643,7 @@
   // when it is good enough (≤ 50 m accuracy) and ≥ 5 m from the last one; the track so far is saved
   // as it grows (a reload mid-walk does not lose it) and continues on the next tracking.
   var TRACK_MIN_M = 5, TRACK_MAX_ACC = 50;
-  var trackPts = null, trackLine = null, trackSavedN = 0;
+  var trackPts = null, trackLine = null, trackSavedN = 0, trackAsking = false;   // trackAsking: the save/discard question is up — no fixes join the old track meanwhile
   function trackRecordOn() { return window.GeoState.get("trackRecord", false) === true; }
   function trackLoad() { if (!trackPts) { trackPts = (window.GeoState.get("trackInProgress", []) || []).filter(function (q) { return q && isFinite(q[0]) && isFinite(q[1]); }); trackSavedN = trackPts.length; } return trackPts; }
   function trackStore(force) { if (trackPts && (force || trackPts.length - trackSavedN >= 5)) { window.GeoState.save({ trackInProgress: trackPts }); trackSavedN = trackPts.length; } }
@@ -1643,7 +1655,7 @@
   }
   function clearTrackLine() { if (trackLine && map) { try { map.removeLayer(trackLine); } catch (e) {} } trackLine = null; }
   function recordTrackFix(e) {
-    if (!trackRecordOn() || !e || !e.latlng) return;
+    if (!trackRecordOn() || trackAsking || !e || !e.latlng) return;
     if (e.accuracy != null && e.accuracy > TRACK_MAX_ACC) return;
     var pts = trackLoad(), q = [Math.round(e.latlng.lat * 1e6) / 1e6, Math.round(e.latlng.lng * 1e6) / 1e6, Date.now()];
     var last = pts[pts.length - 1];
@@ -1652,15 +1664,18 @@
   }
   function trackKm(pts) { var d = 0; for (var i = 1; i < pts.length; i++) d += haversineKm(pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1]); return d; }
   function endTrack() {
+    if (trackAsking) return Promise.resolve();   // the question is already up
     var pts = trackLoad();
     clearTrackLine();
-    if (pts.length < 2) { trackPts = []; window.GeoState.save({ trackInProgress: [] }); trackSavedN = 0; return; }
+    if (pts.length < 2) { trackPts = []; window.GeoState.save({ trackInProgress: [] }); trackSavedN = 0; return Promise.resolve(); }
     trackStore(true);
     var km = trackKm(pts), d0 = new Date(pts[0][2] || Date.now());
     var pad = function (n) { return (n < 10 ? "0" : "") + n; };
     var def = t("track.defaultName", { date: d0.getFullYear() + "-" + pad(d0.getMonth() + 1) + "-" + pad(d0.getDate()) + " " + pad(d0.getHours()) + ":" + pad(d0.getMinutes()) });
-    uiDialog({ message: t("track.savePrompt", { km: km.toFixed(2), n: pts.length }), input: true, value: def, okLabel: t("track.save"), cancelLabel: t("track.discard"), xLater: true })
+    trackAsking = true;
+    return uiDialog({ message: t("track.savePrompt", { km: km.toFixed(2), n: pts.length }), input: true, value: def, okLabel: t("track.save"), cancelLabel: t("track.discard"), xLater: true })
       .then(function (name) {
+        trackAsking = false;
         if (name === undefined) { trackPts = null; setStatus(t("track.kept")); return; }     // × → decide later: stays, continues on the next tracking
         if (name === null || !String(name).trim()) { trackPts = []; trackSavedN = 0; window.GeoState.save({ trackInProgress: [] }); setStatus(t("track.discarded")); return; }
         name = String(name).trim();
@@ -1680,11 +1695,46 @@
       });
   }
   function crossTap() {
+    if (crossState === 1 && posFollowFree) { setFollowFree(false); return; }   // tracing → centred again
     if (crossState !== 0) { setCrosshairState(0); return; }   // follow/read → off
     locateOnce();
   }
+  function setFollowFree(free) {
+    posFollowFree = !!free;
+    var btn = crossBtn();
+    if (btn) { btn.classList.toggle("cross-trace", posFollowFree); btn.classList.toggle("cross-follow", !posFollowFree); }
+    if (posFollowFree) setStatus(t("ctrl.followFree"));
+    else { if (posMarker && map) map.panTo(posMarker.getLatLng(), { animate: true }); setStatus(t("ctrl.followOn")); }
+  }
+  // Hold / right-click on the crosshair: a popup (owner, 2026-11-22: "allowing user to toggle on tracking (show a
+  // line of path), and button for starting centering of the screen at gps location. when there is an old path
+  // tracked user should be asked to save or discard existing track").
+  function oldTrack() { return trackLoad().length >= 2; }
   function crossHold() {
-    setCrosshairState(crossState === 1 ? 0 : 1);   // toggle automatic updating (continuous GPS)
+    var a = crossBtn(); if (!a) return;
+    var el = openAnchoredMenu("cross-menu detrow-menu");
+    var h = document.createElement("div"); h.className = "detrow-menu-hdr"; h.textContent = t("cross.title"); el.appendChild(h);
+    var r = document.createElement("label"); r.className = "det-obs-row";
+    r.innerHTML = '<input type="checkbox" class="cm-track"' + (trackRecordOn() ? " checked" : "") + "> " + escapeHtml(t("cross.track"));
+    el.appendChild(r);
+    r.querySelector("input").addEventListener("change", function () { setTrackRecord(!!this.checked); });
+    function btn(key, fn, cls) { var b = document.createElement("button"); b.type = "button"; b.className = "detrow-menu-item" + (cls ? " " + cls : ""); b.textContent = t(key); b.addEventListener("click", function () { closeAnchoredMenu(); fn(); }); el.appendChild(b); }
+    btn("cross.centre", function () {
+      if (crossState !== 1) setCrosshairState(1);
+      else if (posFollowFree) setFollowFree(false);
+      else if (posMarker && map) map.panTo(posMarker.getLatLng(), { animate: true });
+    }, "drm-green");
+    if (crossState === 1) btn("cross.stop", function () { setCrosshairState(0); });
+    var br = a.getBoundingClientRect();
+    positionAnchoredMenu(el, br.left - 220, br.top - 150);   // up and to the LEFT of the corner button
+  }
+  // Track on/off (the popup and Settings share it). Turning it on with an old path still stored asks first:
+  // save it (as a list) or discard it; × keeps it, and the new fixes continue it.
+  function setTrackRecord(on) {
+    window.GeoState.save({ trackRecord: on });
+    var cb = document.getElementById("track-record-toggle"); if (cb) cb.checked = on;
+    if (!on) { clearTrackLine(); return; }
+    (oldTrack() ? endTrack() : Promise.resolve()).then(function () { if (posWatching && trackRecordOn()) drawTrackLine(); });
   }
   // While GPS-follow pans the map on every fix, the map is never "still" for the legend's
   // 2-s idle redraw, so its counts stayed grey and old. Owner (2026-11-01): "When gps tracking
@@ -1704,9 +1754,9 @@
     if (posFixedMarker) { map.removeLayer(posFixedMarker); posFixedMarker = null; }
   }
   function startFollow() {
-    posWatching = true; posCentered = false;
+    posWatching = true; posCentered = false; posFollowFree = false;
     followLegendTimer = setInterval(followLegendTick, FOLLOW_LEGEND_MS);
-    if (trackRecordOn() && trackLoad().length) drawTrackLine();   // a track left from before continues
+    if (trackRecordOn() && oldTrack()) endTrack().then(function () { if (posWatching && trackRecordOn()) drawTrackLine(); });   // a track left from before: save or discard it (× = it continues)
     map.locate({ watch: true, enableHighAccuracy: true, maximumAge: 3000, timeout: 20000 });
   }
   function stopReticle() {
@@ -1726,7 +1776,7 @@
     oneShotBusy = false;
     stopFollow(); stopReticle();
     var btn = document.querySelector(".geo-locate-btn");
-    if (btn) btn.classList.remove("cross-follow", "cross-read", "cross-locating");
+    if (btn) btn.classList.remove("cross-follow", "cross-trace", "cross-read", "cross-locating");
     if (s === 1) { startFollow(); if (btn) btn.classList.add("cross-follow"); setStatus(t("ctrl.followOn")); }
     else setStatus(modeHint());   // off → refresh the guidance (don't leave the stale "automatic updating on" text)
     try { updateDistSortPulse(); } catch (e) {}   // start/stop the blue DIST-arrow pulse with tracking
@@ -3746,7 +3796,7 @@
   // Re-fetch each remembered area from (its end-date − overlap) to today's latest
   // observations, merging new ones in; plotSightingsResult re-stamps the area's
   // end-date to now via rememberFetchedArea. Optionally only the areas in view.
-  function updateFetchedAreas() {
+  function updateFetchedAreas(onDone) {
     if (storedFetchBusy) return;
     if (!map || !(fetchedAreas || []).length) { setStatus(t("update.noAreas")); return; }
     var cfg = areaUpdateCfg(), view = map.getBounds();
@@ -3761,6 +3811,7 @@
     if (!locs.length) { setStatus(t("update.noAreas")); return; }
     storedFetchBusy = true; try { updateFilterBusy(); } catch (e) {}
     if (areaUpdateCtrlEl) areaUpdateCtrlEl.classList.add("loading");
+    var spRl = document.getElementById("sp-reload-btn"); if (spRl) spRl.classList.add("loading");
     var i = 0, total = locs.length, myLoopGen = fetchLoopGen, prevNoFit = plotNoFit;
     plotNoFit = true;   // stay on the current view; new dots just light up in place
     (function next() {
@@ -3768,9 +3819,11 @@
       if (i >= total) {
         plotNoFit = prevNoFit; storedFetchBusy = false; try { updateFilterBusy(); } catch (e) {} tickerFireMulti();
         if (areaUpdateCtrlEl) areaUpdateCtrlEl.classList.remove("loading");
+        var spRl2 = document.getElementById("sp-reload-btn"); if (spRl2) spRl2.classList.remove("loading");
         try { updateDetLegend(); } catch (e) {}
         updateViewToggle();
         setStatus(t("update.done", { n: total }));
+        if (onDone) { try { onDone(); } catch (e) {} }
         return;
       }
       var l = locs[i++];
@@ -5110,9 +5163,19 @@
     var disarm = function () { launchBirdsOnce = false; };
     var ck = sightCK(lat, lon, rkm, fetchGroup, days);   // group- + days-keyed: a different window is a different cache entry
     var fetchOrigin = { lat: lat, lon: lon, rkm: rkm };  // rides on every (partial) result → area ownership follows the FETCH, not the current view
-    if (seededSightings[ck]) { disarm(); return seededSightings[ck]; }   // shared-list import (works with NO keys/sources — never refetched)
+    // The cache key rounds to 0.01° (~1 km), so a click near an earlier one is served the EARLIER
+    // click's result — with the earlier origin, so the square was registered there again and this
+    // point got none (owner, 2026-11-09: "there are points that don't get the area marker"). A cached
+    // answer is re-stamped with THIS request's point; the rows' owners union across the two squares.
+    var withOrigin = function (p) {
+      return p.then(function (out) {
+        if (!out || !out.origin || (out.origin.lat === lat && out.origin.lon === lon && out.origin.rkm === rkm)) return out;
+        var o = Object.assign({}, out); o.origin = fetchOrigin; return o;
+      });
+    };
+    if (seededSightings[ck]) { disarm(); return withOrigin(seededSightings[ck]); }   // shared-list import (works with NO keys/sources — never refetched)
     if (force) dropSightsAt(lat, lon, rkm);   // this spot's downloads go; the fetch below replaces them
-    if (!force && allSightingsCache[ck]) { disarm(); return allSightingsCache[ck]; }
+    if (!force && allSightingsCache[ck]) { disarm(); return withOrigin(allSightingsCache[ck]); }
     // Reuse a previously-downloaded result for this exact location (same radius,
     // group + source config) that is still fresh — no network, no refetch on reopen.
     if (!force && sightReusable(ck, cfgSig)) {
@@ -5123,7 +5186,7 @@
       });
       allSightingsCache[ck] = cachedPr; capObj(allSightingsCache, 60);
       disarm();
-      return cachedPr;
+      return withOrigin(cachedPr);
     }
     // Subset reuse: for a specific group, if a still-fresh "All" fetch for the SAME
     // spot / radius / day-window is cached, derive this group by filtering All's
@@ -5143,7 +5206,7 @@
           var derivedPr = Promise.resolve(derived);
           allSightingsCache[ck] = derivedPr; capObj(allSightingsCache, 60);
           disarm();
-          return derivedPr;
+          return withOrigin(derivedPr);
         }
       }
     }
@@ -6541,6 +6604,7 @@
     try { await loadPersistedSightings(); } catch (e) {}   // so a reopen reuses the last downloads instead of refetching
     ensurePersistentStorage();   // keep offline-map tiles + saved data from being evicted
     setTimeout(maybeAskRedownloadOffline, 3000);   // offer to re-fetch any browser-evicted offline areas
+    window.AppOffline.offerGaps();   // and the logged poor-coverage spots, once the tiles load
 
 
 
@@ -7745,8 +7809,10 @@
       }
     });
     map.addControl(new AreaUpdateControl());
-    updateAreaUpdateCtrl();   // hidden until something is fetched
+    updateAreaUpdateCtrl();   // hidden until something is fetched (the list page's ✓ too)
     map.on("locationerror", function () { setStatus(t("status.locateError")); });
+    // A hand drag while the map follows you = trace mode: the map stays put, the track goes on.
+    map.on("dragstart", function () { if (posWatching && crossState === 1 && posCentered && !posFollowFree) setFollowFree(true); });
     // A one-off locate (tap) drops a red "you are here" crosshair; the instant the
     // user pans away it's a stale snapshot, so remove it. dragstart fires only on a
     // user drag (never on programmatic setView), and only in the off state — so
@@ -7975,7 +8041,7 @@
         map.setView(e.latlng, map.getZoom(), { animate: true });   // re-centre on you WITHOUT changing zoom
         // NB: tracking only re-centres + re-sorts the EXISTING surfaces (below); it must NOT
         // open a per-point species list at your position — that popped up an empty panel.
-      } else {
+      } else if (!posFollowFree) {
         map.panTo(e.latlng, { animate: true });   // keep the map centred on your live position (zoom unchanged)
       }
       // The legend's 📍 distance sort + "Birds close by" re-order live on a 50 m move
@@ -8104,8 +8170,8 @@
     // Tile fetches failing (even when navigator reports "online" — captive portal /
     // dead connection) → treat like offline so the zoom cap upscales cached tiles
     // instead of leaving blank deep tiles; a successful load clears the flag.
-    baseLayer.on("tileerror", function () { window.AppOffline.setTilesFailing(true); scheduleOfflineCheck(); noteTileError(); });
-    baseLayer.on("tileload", function () { if (window.AppOffline.tilesFailing()) { window.AppOffline.setTilesFailing(false); refreshOfflineZoomCap(); } });
+    baseLayer.on("tileerror", function (e) { window.AppOffline.setTilesFailing(true); window.AppOffline.noteTileGap(e && e.coords); scheduleOfflineCheck(); noteTileError(); });
+    baseLayer.on("tileload", function () { if (window.AppOffline.tilesFailing()) { window.AppOffline.setTilesFailing(false); refreshOfflineZoomCap(); window.AppOffline.offerGaps(); } });
     baseLayer.addTo(map);
     baseLayer.bringToBack();
     refreshOfflineZoomCap();   // if offline inside a shallow download, upscale instead of fetching missing tiles
@@ -10489,8 +10555,17 @@
     if (!c) { c = { name: name, points: [] }; mpState.mpCollections().push(c); }
     c.points.push(point);
     mpState.shownColls()[c.name] = true;   // tick the list so the just-added point is visible (it's hidden otherwise)
-    saveMapPoints(); saveShownState(); renderMapPoints();
+    saveMapPoints(); saveShownState(); renderMapPointsSoon();
     return true;
+  }
+  // The redraw of every ticked list's pins after the menu or popup has closed (owner, 2026-11-15: "storing an
+  // observation into a list takes a very long time, it should be immediate"): with big lists ticked it is a long
+  // frame, and run in the tap's own handler it held the menu on screen. Several adds in a row share one redraw.
+  var mpRenderSoonT = 0;
+  function renderMapPointsSoon() {
+    if (mpRenderSoonT) return;
+    mpRenderSoonT = 1;
+    requestAnimationFrame(function () { setTimeout(function () { mpRenderSoonT = 0; renderMapPoints(); }, 0); });
   }
   // Remove one saved point from a named list (by its id). Returns true if a point
   // was actually removed. The caller re-renders so the dot disappears.
@@ -10546,11 +10621,38 @@
     if (+d.posFuzzM > 0) p.posFuzzM = +d.posFuzzM;
     return p;
   }
+  // The record's values open for relabelling before it is filed (owner, 2026-11-15: "when saving an observation point,
+  // user should be able to relabel values (including name)"), prefilled; Save or Enter files it, Cancel / × / Esc leaves it.
+  var DET_EDIT_F = [["name", "points.name"], ["count", "ptedit.count"], ["date", "ptedit.date"], ["observer", "th.obs"], ["place", "th.locality"], ["note", "points.note"], ["tags", "points.tags"]];
   function addDetPoint(d, listName) {
-    if (d.lat == null || isNaN(d.lat) || d.lon == null || isNaN(d.lon)) { closeDetRowMenu(); return; }
-    addPointToCollection(listName, detPointFromRow(d));
     closeDetRowMenu();
-    setStatus(t("detmenu.added", { name: listName }));
+    if (d.lat == null || isNaN(d.lat) || d.lon == null || isNaN(d.lon)) return;
+    var p = detPointFromRow(d), esc = escapeHtml, m = createModal({ escClose: true });
+    var cur = function (k) { return k === "tags" ? (p.tags || []).join(", ") : (p[k] == null ? "" : String(p[k])); }, tags0 = cur("tags");
+    m.box.innerHTML = '<div class="ui-modal-msg">' + esc(t("points.saveToList") + " \u00b7 " + listName) + '</div><div class="mp-form det-save-form">' +
+      DET_EDIT_F.map(function (f) {
+        return "<label>" + esc(t(f[1])) + (f[0] === "note" ? '<textarea rows="2" data-k="note">' + esc(cur("note")) + "</textarea>"
+          : '<input type="text" data-k="' + f[0] + '" value="' + esc(cur(f[0])) + '" />') + "</label>";
+      }).join("") + '</div><div class="ui-modal-btns"><button type="button" class="btn btn-light det-save-no">' + esc(t("btn.cancel")) +
+      '</button><button type="button" class="btn det-save-ok">' + esc(t("points.save")) + "</button></div>";
+    var val = function (k) { var el = m.box.querySelector('[data-k="' + k + '"]'); return el ? el.value.trim() : ""; };
+    function save() {
+      var old = p.name;
+      DET_EDIT_F.forEach(function (f) {
+        var k = f[0], v = val(k);
+        if (k === "tags") p.tags = mpParseTags(v);
+        else if (k === "count") p.count = v !== "" && isFinite(+v) ? +v : v;
+        else if (v || k in p) p[k] = v;
+      });
+      // a renamed record whose tags were left as they were: the old name's tag follows the name
+      if (p.name !== old && val("tags") === tags0) { var i = p.tags.indexOf(old); if (i >= 0) { if (p.name) p.tags[i] = p.name; else p.tags.splice(i, 1); } }
+      m.close(); addPointToCollection(listName, p);
+      setStatus(t("detmenu.added", { name: listName }));
+    }
+    m.box.querySelector(".det-save-ok").addEventListener("click", save);
+    m.box.querySelector(".det-save-no").addEventListener("click", m.close);
+    m.box.addEventListener("keydown", function (e) { if (e.key === "Enter" && e.target.tagName === "INPUT") { e.preventDefault(); save(); } });
+    var nm = m.box.querySelector('[data-k="name"]'); if (nm && window.matchMedia && window.matchMedia("(pointer: fine)").matches) { try { nm.focus(); nm.select(); } catch (e) {} }
   }
   // ---- the small per-record menu in the Detections list ---------------------
   // ---- Shared anchored popup menu -------------------------------------------
@@ -16638,7 +16740,7 @@
         // point into the chosen collection and drop the loose pin.
         if (target && !mpState.mpActiveName()) {
           var moved = Object.assign({}, mpState.mapPoints().filter(function (x) { return x.id === p.id; })[0] || { id: p.id, lat: p.lat, lon: p.lon, name: name, tags: tags, note: note, color: color, source: "manual" });
-          var fileIt = function (n) { deleteMapPoint(p.id); addPointToCollection(n, moved); mpState.shownColls()[n] = true; saveShownState(); renderMapPoints(); };
+          var fileIt = function (n) { deleteMapPoint(p.id); addPointToCollection(n, moved); };
           if (target === "__new__") { modalPrompt(t("points.saveAsPrompt"), "").then(function (n) { n = (n || "").trim(); if (n) fileIt(n); map.closePopup(); }); return; }
           fileIt(target);
         }
@@ -16647,7 +16749,7 @@
       var pt = { id: mpUid(), lat: p.lat, lon: p.lon, name: name, tags: tags, note: note, color: color, source: "manual", createdAt: new Date().toISOString() };
       if (radius) pt.radius = radius;
       if (!target) { addMapPoint(pt); map.closePopup(); return; }   // loose working pin
-      var addToList = function (n) { addPointToCollection(n, pt); mpState.shownColls()[n] = true; saveShownState(); renderMapPoints(); map.closePopup(); };
+      var addToList = function (n) { addPointToCollection(n, pt); map.closePopup(); };
       if (target === "__new__") {
         modalPrompt(t("points.saveAsPrompt"), "").then(function (n) { n = (n || "").trim(); if (n) addToList(n); });
       } else addToList(target);
@@ -16810,15 +16912,18 @@
     var sign = off < 0 ? "-" : "+", a = Math.abs(off), h = Math.floor(a), mm = Math.round((a - h) * 60);
     return "UTC" + sign + h + (mm ? ":" + (mm < 10 ? "0" : "") + mm : "");
   }
-  function sunLineHtml(lat, lon) {
-    var now = new Date(), N = sunDayOfYear(now);
-    // Use the DEVICE wall clock when the clicked point is in the device's own time zone
-    // (accurate); otherwise fall back to a longitude estimate and flag it with a * whose
-    // hover explains the possible inaccuracy (unknown zone / DST rules not applied).
+  // Use the DEVICE wall clock when the clicked point is in the device's own time zone
+  // (accurate); otherwise fall back to a longitude estimate and flag it with a * whose
+  // hover explains the possible inaccuracy (unknown zone / DST rules not applied).
+  function pointOffset(lon, now) {
     var devOff = -now.getTimezoneOffset() / 60;                 // exact current device offset (may be e.g. 5.5)
     var estOff = estLocalOffset(lon, now);                       // whole-hour estimate from longitude
     var accurate = (estOff === Math.round(devOff));              // clicked spot ≈ device's zone → wall clock applies
-    var off = accurate ? devOff : estOff;
+    return { off: accurate ? devOff : estOff, accurate: accurate };
+  }
+  function sunLineHtml(lat, lon) {
+    var now = new Date(), N = sunDayOfYear(now);
+    var po = pointOffset(lon, now), off = po.off, accurate = po.accurate;
     var rise = sunEvent(lat, lon, N, true), set = sunEvent(lat, lon, N, false);
     var gmt = fmtUtc(off), txt;
     var sunIco = '<span class="mc-sun-ic ic-rise">' + ico("sun") + "</span> ";
@@ -16828,6 +16933,69 @@
     else txt = sunIco + fmtHM(rise.ut, off) + " · " + moonIco + fmtHM(set.ut, off);
     var star = accurate ? "" : ' <span class="mc-sun-star" title="' + escapeHtml(t("sun.hint", { z: gmt })) + '" aria-label="' + escapeHtml(t("sun.hint", { z: gmt })) + '">*</span>';
     return '<div class="mc-sun" title="' + escapeHtml(t("sun.hintLocal", { z: gmt })) + '">' + txt + star + "</div>";
+  }
+  // ---- High and low tides (owner, 2026-12-13) ----------------------------------------
+  // Today's turning points at the popup's point, in its local day (the sun line's offset).
+  // Norway / Svalbard: Kartverket's tide service (harbour predictions, fjords included);
+  // elsewhere, or where Kartverket has none: Open-Meteo's marine model (hourly sea level,
+  // ~8 km cells — none inland or in narrow fjords), each turning point placed by a parabola
+  // through three hours. Heights in m above mean sea level. Resolves null when there is no
+  // tide to give (inland, offline, a service down): the popup then shows no tide line.
+  function tideKartverket(lat, lon, t0, t1) {
+    var iso = function (ms) { return new Date(ms).toISOString().slice(0, 16); };
+    return fetch("https://vannstand.kartverket.no/tideapi.php?tide_request=locationdata&lat=" + (+lat).toFixed(4) + "&lon=" + (+lon).toFixed(4) +
+      "&datatype=TAB&refcode=MSL&fromtime=" + iso(t0) + "&totime=" + iso(t1) + "&lang=en&dst=0&tzone=0")
+      .then(function (r) { return r.ok ? r.text() : ""; }).then(function (x) {
+        var doc = new DOMParser().parseFromString(x || "<tide/>", "text/xml"), out = [];
+        Array.prototype.forEach.call(doc.querySelectorAll("waterlevel"), function (w) {
+          var f = w.getAttribute("flag"), t = Date.parse(w.getAttribute("time")), h = +w.getAttribute("value") / 100;
+          if ((f === "high" || f === "low") && isFinite(t) && isFinite(h)) out.push({ t: t, h: h, hi: f === "high" });
+        });
+        return out.length ? { ev: out, src: "Kartverket" } : null;
+      });
+  }
+  function tideOpenMeteo(lat, lon, t0, t1) {
+    var day = function (ms) { return new Date(ms).toISOString().slice(0, 10); };
+    return fetch("https://marine-api.open-meteo.com/v1/marine?latitude=" + (+lat).toFixed(4) + "&longitude=" + wrapLon(+lon).toFixed(4) +
+      "&hourly=sea_level_height_msl&timezone=GMT&start_date=" + day(t0 - 3600e3) + "&end_date=" + day(t1 + 3600e3))
+      .then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
+        var hr = j && j.hourly, ts = (hr && hr.time) || [], v = (hr && hr.sea_level_height_msl) || [], out = [];
+        for (var i = 1; i < v.length - 1; i++) {
+          var a = v[i - 1], b = v[i], c = v[i + 1];
+          if (a == null || b == null || c == null) continue;
+          var hi = b >= a && b > c, lo = b <= a && b < c;
+          if (!hi && !lo) continue;
+          var den = a - 2 * b + c, dx = den ? 0.5 * (a - c) / den : 0;
+          var t = Date.parse(ts[i] + "Z") + dx * 3600e3;
+          if (t >= t0 && t < t1) out.push({ t: t, h: b - 0.25 * (a - c) * dx, hi: hi });
+        }
+        return out.length ? { ev: out, src: "Open-Meteo" } : null;
+      });
+  }
+  function tideLineHtml(lat, lon) {
+    var now = new Date(), off = pointOffset(lon, now).off;
+    var loc = new Date(now.getTime() + off * 3600e3);              // the point's wall clock, read in UTC fields
+    var t0 = Date.UTC(loc.getUTCFullYear(), loc.getUTCMonth(), loc.getUTCDate()) - off * 3600e3, t1 = t0 + 864e5;
+    var cc = AppGeo.countryNear(lat, lon), om = function () { return tideOpenMeteo(lat, lon, t0, t1); };
+    var p = (cc === "NO" || cc === "SJ") ? tideKartverket(lat, lon, t0, t1).then(function (r) { return r || om(); }, om) : om();
+    return p.then(function (r) {
+      if (!r) return "";
+      // Two rows in a grid (owner, 2026-12-14): one wave + the low-water times, three waves + the
+      // high-water times, the columns lined up; each time's height (m above mean sea level) on hover.
+      var lows = r.ev.filter(function (e) { return !e.hi; }), highs = r.ev.filter(function (e) { return e.hi; });
+      var cols = Math.max(lows.length, highs.length);
+      var row = function (evs, icon) {
+        var cells = evs.map(function (e) {
+          var h = Math.round(e.h * 10) / 10;
+          return '<span title="' + (h < 0 ? "−" : "") + Math.abs(h).toFixed(1) + ' m">' + fmtHM(e.t / 3600e3 % 24, off) + "</span>";
+        });
+        while (cells.length < cols) cells.push("<span></span>");
+        return '<span class="mc-sun-ic ic-tide">' + ico(icon) + "</span>" + cells.join("");
+      };
+      var tip = t("tide.hint", { z: fmtUtc(off), src: r.src }) + (r.src === "Open-Meteo" ? ". " + t("tide.model") : "");
+      return '<div class="mc-sun mc-tide" style="grid-template-columns:auto repeat(' + cols + ',auto)" title="' + escapeHtml(tip) + '">' +
+        row(lows, "tideLow") + row(highs, "tideHigh") + "</div>";
+    }).catch(function () { return ""; });
   }
   function showMapContextMenu(lat, lon) {
     holdFeedback();   // long-press acknowledgement (this menu only ever opens via a hold / right-click)
@@ -16857,6 +17025,10 @@
     var sunWrap = document.createElement("div");
     sunWrap.innerHTML = sunLineHtml(lat, lon);
     if (sunWrap.firstChild) wrap.appendChild(sunWrap.firstChild);
+    // High / low tides today, under the sun line (filled in async; nothing inland or offline).
+    var tideEl = document.createElement("div"); tideEl.style.display = "none";
+    wrap.appendChild(tideEl);
+    tideLineHtml(lat, lon).then(function (h) { if (!h) return; tideEl.outerHTML = h; });
     // Overlay values at this point — the value each active area overlay reports here
     // (protected-area name/designation, land-cover class). Below the coords/alt, above
     // the actions. Filled async via ArcGIS "identify"; omitted when no such overlay is on.
@@ -19395,9 +19567,9 @@
           var by = 0; rs.forEach(function (r) { by += (+r.headers.get("content-length") || 0); });
           setCnt("images", rs.length, by);
         }).catch(function () {});
-        caches.open("xc-clips").then(function (c) { return c.matchAll(); }).then(function (rs) {   // the audio is CORS (sized); the sonograms are opaque (counted, unsized)
-          var by = 0, opaque = false; rs.forEach(function (r) { var n = +r.headers.get("content-length") || 0; by += n; if (!n) opaque = true; });
-          setCnt("clips", rs.length, by, opaque);
+        caches.open("xc-clips").then(function (c) { return Promise.all([c.keys(), c.matchAll()]); }).then(function (kr) {   // clips stored before v2269 are CORS (sized); later clips and all sonograms are opaque: estimated (~1.6 MB a clip, ~10 kB a sonogram)
+          var by = 0, opaque = false; kr[1].forEach(function (r, i) { var n = +r.headers.get("content-length") || 0; if (!n) { opaque = true; n = /\/download/.test((kr[0][i] || {}).url) ? 1.6e6 : 1e4; } by += n; });
+          setCnt("clips", kr[1].length, by, opaque);
         }).catch(function () {});
         caches.keys().then(function (names) {
           return Promise.all(names.filter(function (n) { return n.indexOf("api-") === 0 || n.indexOf("rc-api-") === 0; })
@@ -19956,7 +20128,7 @@
     var trackCb = document.getElementById("track-record-toggle");
     if (trackCb) {
       trackCb.checked = trackRecordOn();
-      trackCb.addEventListener("change", function () { window.GeoState.save({ trackRecord: !!this.checked }); if (!this.checked) clearTrackLine(); });
+      trackCb.addEventListener("change", function () { setTrackRecord(!!this.checked); });
     }
     var shareTinyCb = document.getElementById("share-tiny-toggle");
     if (shareTinyCb) {
@@ -21000,6 +21172,22 @@
     // by clicking a column name; the pane keeps a full copy of the sort + every filter.
     var spFilterBtn = document.getElementById("sp-filter-btn");
     if (spFilterBtn) spFilterBtn.addEventListener("click", function (e) { e.stopPropagation(); openAllFiltersPane(); });
+    // ✓ on the list page: the same update as the map's ✓ (every fetched area, from its end-date −
+    // overlap to now), then the list is rebuilt from the fresh result — a point list re-reads its
+    // point's new download instead of re-using the settled one. Hold = the update settings.
+    var spReloadBtn = document.getElementById("sp-reload-btn");
+    if (spReloadBtn) {
+      spReloadBtn.addEventListener("click", function (e) {
+        e.stopPropagation();
+        updateFetchedAreas(function () {
+          if (!onListView()) return;
+          keepListScroll = true;
+          if (currentSpView && currentSpView.mode === "point" && !currentSpView._noFetch && !mapFromMultiFetch) rerenderPointList({ reuse: false });
+          else refreshCurrentView();
+        });
+      });
+      wireHoldButton(spReloadBtn, function () { showAreaUpdateSettings(spReloadBtn); });
+    }
     var spMissingBtn = document.getElementById("sp-missing-btn");
     // [?] also ranks the list commonest first (probability ↓) — in the table and the Images
     // layout alike — and [!] brings the previous sort back (unless the user re-sorted meanwhile).

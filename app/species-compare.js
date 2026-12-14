@@ -18,7 +18,7 @@ window.AppSpCompare = (function () {
   // Plain function aliases (stable references) …
   var anchMenuOpen, centerPhotoPopup, closeAnchoredMenu, cssVar, escapeHtml, experimentalOn, fitCardGrid, openAnchoredMenu,
       openExternal, positionAnchoredMenu, probBarCell, probBarNa, probHueColor, showDetRowMenu, speciesName, t, wireHoldButton,
-      wireYearProbTips, xenoCantoUrl, loadSpPhoto, spImagesPrefetch, spImgStore, wireSpeciesPicker;
+      wireYearProbTips, xenoCantoUrl, loadSpPhoto, spImagesPrefetch, spImgStore, wireSpeciesPicker, predictWeek, predictAllWeeks;
   // … and getters for app state that changes at runtime.
   var getCurrentSpView, getLabelsByKey, getSpgHoldAt, getScriptBase;
 
@@ -29,7 +29,7 @@ window.AppSpCompare = (function () {
     probBarCell = ctx.probBarCell; probBarNa = ctx.probBarNa; probHueColor = ctx.probHueColor; showDetRowMenu = ctx.showDetRowMenu;
     speciesName = ctx.speciesName; t = ctx.t; wireHoldButton = ctx.wireHoldButton; wireYearProbTips = ctx.wireYearProbTips;
     xenoCantoUrl = ctx.xenoCantoUrl; loadSpPhoto = ctx.loadSpPhoto; spImagesPrefetch = ctx.spImagesPrefetch; spImgStore = ctx.spImgStore;
-    wireSpeciesPicker = ctx.wireSpeciesPicker;
+    wireSpeciesPicker = ctx.wireSpeciesPicker; predictWeek = ctx.predictWeek; predictAllWeeks = ctx.predictAllWeeks;   // the model at the open point: Here, Score, the compare card's Season (missing since the split, v2230 — every call threw into a silent catch)
     getCurrentSpView = ctx.getCurrentSpView; getLabelsByKey = ctx.getLabelsByKey; getSpgHoldAt = ctx.getSpgHoldAt; getScriptBase = ctx.getScriptBase;
     CMP_FOCAL_COL = cssVar("--brand", "#3f6f3a"); CMP_PARTNER_COL = cssVar("--warn", "#c7791c");
   }
@@ -97,9 +97,9 @@ window.AppSpCompare = (function () {
   }
   var ensureSound = pairsLoader(SOUND_URL, SOUND_REV), ensureScape = pairsLoader(SCAPE_URL, SCAPE_REV);
   // Xeno-canto clips for the compare card (owner, 2026-10-29): app/xc/<first char>.csv (tools/sound/xc_clips.py) — per species up
-  // to two A-grade recordings per voice as "xc|cat|hash|recordist|licence;…". The sonogram and the audio come from xeno-canto.org
+  // to two recordings per voice, best grade first (A, then B … for birds without A; v2270), as "xc|cat|hash|recordist|licence[|grade];…". The sonogram and the audio come from xeno-canto.org
   // itself; the recordist and licence are shown with each clip (the CC attribution). One shared Audio element plays one clip at a time.
-  var XC_REV = 1, xcShards = Object.create(null), XC_CATS = ["s", "c", "a", "f", "d", "j", "o"];
+  var XC_REV = 2, xcShards = Object.create(null), XC_CATS = ["s", "c", "a", "f", "d", "j", "o"];
   function ensureClips(code) {
     var k = String(code || "").charAt(0).toLowerCase(); if (!k) return Promise.resolve([]);
     if (!xcShards[k]) xcShards[k] = fetch(new URL("xc/" + k + ".csv", getScriptBase()).href + "?r=" + XC_REV)
@@ -108,13 +108,32 @@ window.AppSpCompare = (function () {
         var m = Object.create(null);
         text.split(/\r?\n/).slice(1).forEach(function (line) {
           var c = line.indexOf(","); if (c < 0) return;
-          m[line.slice(0, c)] = line.slice(c + 1).split(";").map(function (cl) { var f = cl.split("|"); return { xc: f[0], cat: f[1], h: f[2], by: f[3] || "", lic: f[4] || "" }; });
+          m[line.slice(0, c)] = line.slice(c + 1).split(";").map(function (cl) { var f = cl.split("|"); return { xc: f[0], cat: f[1], h: f[2], by: f[3] || "", lic: f[4] || "", g: f[5] || "" }; });
         });
         return m;
       }, function () { return Object.create(null); });
     return xcShards[k].then(function (m) { return m[code] || []; });
   }
   var xcAudio = null, xcPlayingEl = null;
+  // Offline play (owner, 2026-12-05): the service worker stores each clip whole (opaque: xeno-canto sends no CORS header) and
+  // Chromium's audio element plays that offline. Firefox's audio loads never reach the service worker and Safari cannot play an
+  // opaque clip, so they stream with ?live=1 (which the worker leaves alone). navigator.userAgentData exists in Chromium only.
+  var XC_STORE = !!navigator.userAgentData && "serviceWorker" in navigator;
+  function xcUrl(nr, live) { return "https://xeno-canto.org/" + nr + "/download" + (live || !XC_STORE ? "?live=1" : ""); }
+  // A species' clips go into the store as soon as they are listed, so all of them play later without a connection
+  // (owner: "put audio and spectrograms for one species in a folder making sure both are available"). One at a time,
+  // and not on a Save-Data connection.
+  var xcKeepQ = [], xcKeepBusy = false;
+  function xcKeep(box) {
+    if (!XC_STORE || !navigator.onLine || (navigator.connection && navigator.connection.saveData)) return;
+    box.querySelectorAll(".xc-clip").forEach(function (cl) { xcKeepQ.push(cl.dataset.xc); });
+    if (xcKeepBusy) return;
+    xcKeepBusy = true;
+    (function next() {
+      var nr = xcKeepQ.shift(); if (!nr) { xcKeepBusy = false; return; }
+      fetch(xcUrl(nr) + "?keep=1").catch(function () {}).then(next);
+    })();
+  }
   function xcStop() {
     if (xcAudio) { try { xcAudio.pause(); } catch (e) {} xcAudio.loop = false; }
     if (xcPlayingEl) xcPlayingEl.classList.remove("playing", "xc-loop");
@@ -124,17 +143,24 @@ window.AppSpCompare = (function () {
     if (xcPlayingEl === clipEl) { xcStop(); return; }
     xcStop();
     if (!xcAudio) {
-      xcAudio = new Audio(); xcAudio.preload = "none"; xcAudio.crossOrigin = "anonymous";   // a CORS request: the service worker stores the clip as a real (sized) response for offline play
+      xcAudio = new Audio(); xcAudio.preload = "none";   // no crossOrigin: xeno-canto's /download sends no CORS header (seen 2026-12-05), so a CORS request failed every clip not already on the device
       xcAudio.addEventListener("ended", xcStop);
       xcAudio.addEventListener("timeupdate", function () { if (xcPlayingEl && !document.body.contains(xcPlayingEl)) xcStop(); });   // the card closed under it
     }
-    xcAudio.src = "https://xeno-canto.org/" + clipEl.dataset.xc + "/download";
+    var nr = clipEl.dataset.xc;
+    xcAudio.src = xcUrl(nr);
+    // A clip that will not play from the store (a bad copy, or a browser that cannot play an opaque one): drop the copy, stream it once.
+    xcAudio.onerror = !XC_STORE ? null : function () {
+      if (xcPlayingEl !== clipEl || /live=1/.test(xcAudio.src)) return;
+      if (window.caches) caches.open("xc-clips").then(function (c) { return c.delete(xcUrl(nr).split("?")[0]); }).catch(function () {});
+      xcAudio.src = xcUrl(nr, true); xcAudio.play().catch(function () { xcStop(); });
+    };
     xcAudio.loop = !!loop;   // a press-and-hold plays the clip on repeat (owner, 2026-10-29); any tap or hold on it stops it
     xcPlayingEl = clipEl; clipEl.classList.add("playing"); if (loop) clipEl.classList.add("xc-loop");
-    xcAudio.play().catch(function () { xcStop(); });
+    xcAudio.play().catch(function (e) { if (!e || e.name !== "NotSupportedError" || !XC_STORE) xcStop(); });   // a source error goes on to onerror's live retry
   }
   function xcClipHtml(c, side) {
-    var cap = "XC" + c.xc + " \u00b7 " + c.by + " \u00b7 CC " + c.lic;
+    var cap = "XC" + c.xc + (c.g ? " \u00b7 " + t("clips.q", { g: c.g }) : "") + " \u00b7 " + c.by + " \u00b7 CC " + c.lic;   // grade shown when not A (owner, 2026-12-05)
     return '<div class="xc-clip xc-' + side + '" data-xc="' + escapeHtml(c.xc) + '" title="' + escapeHtml(cap) + '">' +
       '<img src="https://xeno-canto.org/sounds/spectrograms/' + escapeHtml(c.h) + '/' + escapeHtml(c.xc) + '/grey-small.png" alt="">' +   // the site's current spectrogram path: the old /ffts/XC<nr>-small.png exists only for recordings before about XC1100000 (2025), newer ones showed no sonogram (owner, 2026-10-30)
       '<a class="xc-cap" href="https://xeno-canto.org/' + escapeHtml(c.xc) + '" target="_blank" rel="noopener">' + escapeHtml(cap) + "</a></div>";
@@ -172,6 +198,7 @@ window.AppSpCompare = (function () {
         wireHoldButton(cl, function () { xcToggle(cl, true); }, function (e) { return !e.target.closest(".xc-cap"); });
         cl.querySelector("img").addEventListener("error", function () { cl.classList.add("xc-noimg"); });
       });
+      xcKeep(box);
       positionAnchoredMenu(el, x, y);
     });
   }
@@ -421,6 +448,7 @@ window.AppSpCompare = (function () {
         wireHoldButton(cl, function () { xcToggle(cl, true); }, function (e) { return !e.target.closest(".xc-cap"); });
         cl.querySelector("img").addEventListener("error", function () { cl.classList.add("xc-noimg"); });   // no sonogram on XC yet (new uploads): caption only, still playable
       });
+      if (sec) xcKeep(sec);
       positionAnchoredMenu(el, x, y);
     });
     tbl.querySelectorAll(".cmp-clk").forEach(function (th) {
