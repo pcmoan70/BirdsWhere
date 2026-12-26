@@ -1211,6 +1211,8 @@
   "sources.clamped": "nur die inneren {km} km wurden durchsucht (API-Limit)",
   "sources.trunc": "unvollständig: {kept} von ~{total} Datensätzen geladen – kleineres Gebiet/kleineren Radius versuchen",
   "sources.truncCap": "unvollständig: API-Limit bei {kept} Datensätzen erreicht – kleineres Gebiet/kleineren Radius versuchen",
+  "sources.stale": "keine Beobachtungen nach dem {date} — diese Quelle scheint verzögert (die neuesten Meldungen sind noch nicht angekommen)",
+  "sources.staleShort": "nichts nach {date}",
   "ctrl.customurls": "Nationale Datenbanken",
   "ctrl.customurlsReset": "Zurücksetzen",
   "ctrl.customurlsHint": "Zusätzliche Seiten für ein Land in den Karten-Popups öffnen. Ländercode = ISO-3166 (z. B. NO, GB).",

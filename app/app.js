@@ -4783,7 +4783,21 @@
     if (d.clampKm) parts.push(t("sources.clamped", { km: d.clampKm }));
     if (d.total) parts.push(t("sources.trunc", { kept: d.kept, total: d.total }));
     else if (d.cap) parts.push(t("sources.truncCap", { kept: d.kept }));
+    if (d.staleSince) parts.push(t("sources.stale", { date: d.staleSince }));
     return parts.join(" · ");
+  }
+  // The newest record's date when a source has gone quiet: ≥ 3 days with nothing up to
+  // `today`, although its own rate over the fetched span predicts ≥ 10 records in that
+  // gap. Sparse places never trigger it — a quiet week there is normal.
+  function staleSince(recs, today) {
+    var lo = "", hi = "";
+    for (var i = 0; i < recs.length; i++) {
+      var d = String(recs[i].date || "").slice(0, 10); if (d.length !== 10) continue;
+      if (!lo || d < lo) lo = d; if (!hi || d > hi) hi = d;
+    }
+    if (!hi) return "";
+    var day = 86400000, gap = Math.round((Date.parse(today) - Date.parse(hi)) / day), span = Math.round((Date.parse(hi) - Date.parse(lo)) / day) + 1;
+    return (gap >= 3 && span >= 7 && recs.length / span * gap >= 10) ? hi : "";
   }
   function fetchIssueLines(failed, timedOut, info, trunc) {
     var lines = [];
@@ -5280,6 +5294,10 @@
           bySrc[s.name] = (bySrc[s.name] || 0) + rr.length;   // queried (0 distinguishes "queried, none" from "not queried")
           // Truncation diagnostics recorded by the adapter (API caps / radius clamps).
           if (s.id && AppFetch.takeTrunc) { var tr2 = AppFetch.takeTrunc(s.id); if (tr2) truncInfo[s.name] = tr2; }
+          // Delayed source: plenty of records here, but none in the last days, when its own
+          // rate says there should have been (Artskart stopped at 11 Dec 2026 for a week+).
+          // GBIF is left out — its republished copies lag by weeks as a matter of course.
+          if (s.id !== "gbif" && !killed) { var stl = staleSince(rr, d2); if (stl) truncInfo[s.name] = Object.assign({}, truncInfo[s.name] || {}, { staleSince: stl }); }
           if (rr.length) records = records.concat(rr);
           emitPartial();   // re-render the list with everything in so far
           return { name: s.name, recs: rr, queried: true };
@@ -5645,7 +5663,7 @@
       // API-limit truncation (record cap / radius clamp) → orange, clickable diagnostic.
       if (trunc && trunc[k]) {
         var tl = truncLine(trunc[k]);
-        if (tl) return '<span class="src-trunc src-fail" data-err="' + escapeHtml(k + " — " + tl) + '" title="' + escapeHtml(t("fetch.clickErr")) + '">' + label + " ⚠</span>";
+        if (tl) return '<span class="src-trunc src-fail" data-err="' + escapeHtml(k + " — " + tl) + '" title="' + escapeHtml(t("fetch.clickErr")) + '">' + label + " ⚠" + (trunc[k].staleSince ? " " + escapeHtml(t("sources.staleShort", { date: trunc[k].staleSince })) : "") + "</span>";
       }
       return label;
     });

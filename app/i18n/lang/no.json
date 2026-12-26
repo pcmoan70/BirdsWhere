@@ -1211,6 +1211,8 @@
   "sources.clamped": "bare de innerste {km} km ble søkt (API-grense)",
   "sources.trunc": "ufullstendig: hentet {kept} av ~{total} poster – prøv et mindre område/radius",
   "sources.truncCap": "ufullstendig: API-taket nådd ved {kept} poster – prøv et mindre område/radius",
+  "sources.stale": "ingen observasjoner etter {date} — kilden ser ut til å være forsinket (de nyeste funnene er ikke kommet inn ennå)",
+  "sources.staleShort": "ingenting etter {date}",
   "ctrl.customurls": "Nasjonale databaser",
   "ctrl.customurlsReset": "Tilbakestill",
   "ctrl.customurlsHint": "Åpne flere nettsteder for et land i kart-popupene. Landskode = ISO-3166 (f.eks. NO, GB).",

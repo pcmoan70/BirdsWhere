@@ -1259,6 +1259,8 @@ window.GeoI18N = (function () {
         "sources.clamped": "only the inner {km} km were searched (API limit)",
         "sources.trunc": "partial: got {kept} of ~{total} records — try a smaller area/radius",
         "sources.truncCap": "partial: API cap reached at {kept} records — try a smaller area/radius",
+        "sources.stale": "no observations after {date} — this source looks delayed (its newest records haven't come through yet)",
+        "sources.staleShort": "nothing after {date}",
         "ctrl.gbifDatasets": "GBIF datasets (fetched separately)",
         "gbif.manage": "📚 Datasets…",
         "gbif.title": "GBIF datasets",

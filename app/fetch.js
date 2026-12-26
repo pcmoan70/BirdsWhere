@@ -111,27 +111,33 @@ window.AppFetch = (function () {
   // a non-retryable 4xx (so the caller can read .status), or the last 429/5xx after
   // retries are exhausted — or null when it aborted or every attempt was a
   // network/timeout error.
-  async function fetchRetry(url, opts, extSignal) {
-    var last = null;
-    for (var attempt = 0; attempt < 5; attempt++) {
+  async function fetchRetry(url, opts, extSignal, policy) {
+    var last = null, attempts = policy ? policy.attempts : 5;
+    for (var attempt = 0; attempt < attempts; attempt++) {
       if (extSignal && extSignal.aborted) return null;   // fetch-timeout fired → stop, keep partial
       try {
         var ctrl = new AbortController();
-        var to = setTimeout(function () { ctrl.abort(); }, 25000);
+        var to = setTimeout(function () { ctrl.abort(); }, policy ? policy.timeoutMs : 25000);
         var onAbort = function () { try { ctrl.abort(); } catch (e) {} };
         if (extSignal) extSignal.addEventListener("abort", onAbort);
-        var resp;
-        try { resp = await fetch(url, Object.assign({}, opts, { signal: ctrl.signal })); }
+        var resp, body;
+        try {
+          resp = await fetch(url, Object.assign({}, opts, { signal: ctrl.signal }));
+          // Artskart's deadline includes reading/parsing the body, not just the headers.
+          if (policy && policy.readJson && resp.ok) body = await resp.json();
+        }
         finally { clearTimeout(to); if (extSignal) extSignal.removeEventListener("abort", onAbort); }
         if (resp.status === 429 || resp.status >= 500) {
           last = resp;                    // remember it so an exhausted retry still reports the status
+          if (attempt + 1 >= attempts) return last;
           var ra = parseFloat(resp.headers.get("Retry-After"));
           await gbifSleep(isFinite(ra) && ra > 0 ? Math.min(ra * 1000, 8000) : Math.min(500 * Math.pow(2, attempt), 8000), extSignal);
           continue;                       // rate-limited / transient → wait and retry
         }
-        return resp;                      // ok, or a non-retryable status the caller inspects
+        return policy && policy.readJson ? { response: resp, body: body } : resp; // ok, or a non-retryable status
       } catch (e) {
         if (extSignal && extSignal.aborted) return null;   // aborted by the fetch timeout → stop, don't retry
+        if (attempt + 1 >= attempts) return last;
         await gbifSleep(Math.min(500 * Math.pow(2, attempt), 8000), extSignal);   // timeout / network → back off and retry
       }
     }
@@ -552,20 +558,56 @@ window.AppFetch = (function () {
     var pts = [toMercator(lat - dLat, lon - dLon), toMercator(lat - dLat, lon + dLon), toMercator(lat + dLat, lon + dLon), toMercator(lat + dLat, lon - dLon)];
     pts.push(pts[0]);
     var wkt = "POLYGON((" + pts.map(function (p) { return p[0].toFixed(1) + " " + p[1].toFixed(1); }).join(",") + "))";
-    var endpoint = ep || "https://artskart.artsdatabanken.no/publicapi/api/observations/list";
+    var primary = "https://artskart2.artsdatabanken.no/publicapi/api/observations/list";
+    var legacy = "https://artskart.artsdatabanken.no/publicapi/api/observations/list";
+    var endpoint = ep || primary;
+    // Only the two exact built-in endpoints (or their trailing-slash spelling)
+    // take part in failover. Do not redirect custom endpoints.
+    var builtIn = (endpoint === primary || endpoint === primary + "/" || endpoint === legacy || endpoint === legacy + "/");
+    if (builtIn) endpoint = primary;
     var PAGE = 8000, BUDGET = 3;   // BUDGET recent slices ≈ the most recent (BUDGET × sliceDays) days
-    // Returns the parsed body, or null on a non-OK/failed request (retried within
-    // fetchRetry). The recent-slice fetches tolerate a null (keep partial); the
-    // probe below treats null as a hard failure so a down source is flagged.
-    function q(from, to, ps) {
-      var url = joinUrl(endpoint, "PageSize=" + ps + "&FromDate=" + from + "&ToDate=" + to + "&gmWktPolygon=" + encodeURIComponent(wkt));
-      return fetchRetry(url, null, signal).then(function (r) { if (r && r.ok) notePage("artsobs"); return r && r.ok ? r.json().catch(function () { return null; }) : null; });
+    // One logical page: prefer the new host, fall back to the old host on
+    // network/CORS/HTTP failure, timeout, or invalid JSON/schema. A legitimate
+    // empty response is success, not a reason to query a second host.
+    async function requestPage(host, params, policy) {
+      if (signal && signal.aborted) return null;
+      var result = await fetchRetry(joinUrl(host, params), null, signal, policy);
+      var r = policy ? result && result.response : result;
+      if (!r || !r.ok || (signal && signal.aborted)) return null;
+      var j = policy ? result.body : await r.json().catch(function () { return null; });
+      if (!j || !Array.isArray(j.Observations)) return null;
+      if (builtIn && (j.TotalCount == null || !Number.isFinite(+j.TotalCount) || +j.TotalCount < 0)) return null;
+      notePage("artsobs");
+      return j;
+    }
+    async function q(from, to, ps) {
+      var params = "PageSize=" + ps + "&FromDate=" + from + "&ToDate=" + to + "&gmWktPolygon=" + encodeURIComponent(wkt);
+      if (!builtIn) return requestPage(endpoint, params);
+      // Do not exhaust the source's timeout retrying a down host before trying
+      // the other. Stick to the responding host for this fetch only; every new
+      // fetch starts on the new host. Each host gets a bounded attempt; a second
+      // attempt on the alternate host also handles short transient failures.
+      var first = endpoint, alternate = first === primary ? legacy : primary;
+      var j = await requestPage(first, params, { attempts: 1, timeoutMs: 20000, readJson: true });
+      if (j || (signal && signal.aborted)) return j;
+      j = await requestPage(alternate, params, { attempts: 2, timeoutMs: 20000, readJson: true });
+      if (j) endpoint = alternate;
+      return j;
     }
     // Cheap probe (just the count) → how dense is this window?
     var probe = await q(d1, d2, 50);
     if (!probe) { if (signal && signal.aborted) return { Observations: [] }; throw new Error("Artsobservasjoner unreachable"); }
     var total = +probe.TotalCount || 0;
-    if (total <= PAGE) { noteTrunc("artsobs", null); var one = await q(d1, d2, PAGE); return { Observations: (one && one.Observations) || [] }; }   // small enough — one page has it all
+    if (total <= PAGE) {
+      noteTrunc("artsobs", null);
+      if (builtIn && probe.Observations.length >= total) return { Observations: probe.Observations };
+      var one = await q(d1, d2, PAGE);
+      if (!one) {
+        if (signal && signal.aborted) return { Observations: probe.Observations };
+        throw new Error("Artsobservasjoner page failed after retries");
+      }
+      return { Observations: one.Observations };
+    }
     // Truncated → fetch the MOST RECENT records as date slices sized to fit under
     // the cap, queried in parallel (newest first). At a wide/dense radius this
     // covers fewer days but gives the recent observations near the centre that an
@@ -580,6 +622,7 @@ window.AppFetch = (function () {
       to = dAdd(from, -1);
     }
     var parts = await Promise.all(ranges.map(function (r) { return q(r[0], r[1], PAGE); }));
+    if (!parts.some(Boolean) && !(signal && signal.aborted)) throw new Error("Artsobservasjoner recent pages failed after retries");
     var seen = Object.create(null), all = [];
     parts.forEach(function (j) { ((j && j.Observations) || []).forEach(function (o) { var id = o.Id; if (id) { if (seen[id]) return; seen[id] = 1; } all.push(o); }); });
     // Diagnostics: the probe said `total` records exist but the recent-slice budget

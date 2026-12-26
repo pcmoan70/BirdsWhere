@@ -1211,6 +1211,8 @@
   "sources.clamped": "alleen de binnenste {km} km is doorzocht (API-limiet)",
   "sources.trunc": "onvolledig: {kept} van ~{total} records opgehaald — probeer een kleiner gebied/kleinere radius",
   "sources.truncCap": "onvolledig: API-limiet bereikt bij {kept} records — probeer een kleiner gebied/kleinere radius",
+  "sources.stale": "geen waarnemingen na {date} — deze bron lijkt vertraagd (de nieuwste waarnemingen zijn nog niet binnen)",
+  "sources.staleShort": "niets na {date}",
   "ctrl.customurls": "Nationale databases",
   "ctrl.customurlsReset": "Herstellen",
   "ctrl.customurlsHint": "Open extra sites voor een land in de kaartpopups. Landcode = ISO-3166 (bv. NO, GB).",

@@ -114,7 +114,7 @@ window.AppSources = (function () {
   var DEFAULT_DIRECT_SOURCES = [
     { id: "ebird",       name: "eBird",             url: "https://api.ebird.org/v2/data/obs/geo/recent",                                   country: null, keyed: true,  days: 30 },
     { id: "inat",        name: "iNaturalist",       url: "https://api.inaturalist.org/v1/observations",                                    country: null, keyed: false, days: 90 },
-    { id: "artsobs",     name: "Artsobservasjoner", url: "https://artskart.artsdatabanken.no/publicapi/api/observations/list",             country: "NO", keyed: false, days: 90 },
+    { id: "artsobs",     name: "Artsobservasjoner", url: "https://artskart2.artsdatabanken.no/publicapi/api/observations/list",             country: "NO", keyed: false, days: 90 },
     { id: "artportalen", name: "Artportalen",       url: "https://api.artdatabanken.se/species-observation-system/v1/Observations/Search", country: "SE", keyed: true,  days: 90 },
     { id: "laji",        name: "Laji",              url: "https://api.laji.fi/v0/warehouse/query/unit/list",                               country: "FI", keyed: true,  days: 90 },
     // BirdTrack (BTO, Britain & Ireland) has no public API of its own; its records are
@@ -144,7 +144,11 @@ window.AppSources = (function () {
       var d = DIRECT_BY_ID[s.id] || {};
       var name = s.name || d.name || s.id;
       if (s.id === "laji" && name === "Laji.fi (FI)") name = "Laji";   // migrate the old default label to the short name
-      return { id: s.id, name: name, url: s.url || d.url || "", keyed: !!d.keyed, country: d.country || null, days: (s.days != null && +s.days > 0) ? +s.days : (d.days || 90),
+      var url = s.url || d.url || "";
+      // Migrate only the old built-in Artskart endpoint, including synced settings.
+      // A user's custom endpoint (even on the same host) stays untouched.
+      if (s.id === "artsobs" && /^https:\/\/artskart\.artsdatabanken\.no\/publicapi\/api\/observations\/list\/?$/.test(url)) url = d.url;
+      return { id: s.id, name: name, url: url, keyed: !!d.keyed, country: d.country || null, days: (s.days != null && +s.days > 0) ? +s.days : (d.days || 90),
                timeout: (s.timeout != null && +s.timeout >= 0 && +s.timeout <= 600) ? +s.timeout : 120 };   // per-source fetch timeout (s), default 120, 0 = none
     });
     _memo.src = outList; return outList;

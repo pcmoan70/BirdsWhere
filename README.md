@@ -423,7 +423,11 @@ Recent real-world sightings are fetched directly from third-party APIs, matched 
 model's species, and merged — around a configurable **sightings radius**. Managed in
 **Settings → Data sources** (per-source *On* toggle, name, key, fetch-window days, fetch timeout in
 seconds — default 120, `0` = none — and endpoint);
-failed or timed-out sources are flagged in the status line.
+failed or timed-out sources are flagged in the status line. A source that has gone quiet is flagged too:
+its chip reads **⚠ nothing after <date>** when it returned plenty of records for the spot but none
+in the last 3+ days, although its own rate says ≥ 10 were due (GBIF excepted — its copies always lag
+weeks). That is the source being delayed upstream, not an empty place (v2274; e.g. Artskart stopped at
+11 Dec 2026).
 
 **While a fetch runs** the status line names every source it is waiting on and what each is doing:
 `GBIF[4/5](Artsobservasjoner (NO)) ▤19 · iNaturalist ▤13 · Artsobservasjoner ✓ (15573)`. **▤n** is

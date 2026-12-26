@@ -1211,6 +1211,8 @@
   "sources.clamped": "kun de inderste {km} km blev søgt (API-grænse)",
   "sources.trunc": "delvist: hentede {kept} af ~{total} poster – prøv et mindre område/radius",
   "sources.truncCap": "delvist: API-loftet nået ved {kept} poster – prøv et mindre område/radius",
+  "sources.stale": "ingen observationer efter {date} — kilden ser ud til at være forsinket (de nyeste fund er ikke kommet ind endnu)",
+  "sources.staleShort": "intet efter {date}",
   "ctrl.customurls": "Nationale databaser",
   "ctrl.customurlsReset": "Nulstil",
   "ctrl.customurlsHint": "Åbn ekstra sider for et land i kortets popups. Landekode = ISO-3166 (f.eks. NO, GB).",

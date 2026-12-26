@@ -1211,6 +1211,8 @@
   "sources.clamped": "przeszukano tylko wewnętrzne {km} km (limit API)",
   "sources.trunc": "częściowo: pobrano {kept} z ~{total} rekordów — spróbuj mniejszego obszaru/promienia",
   "sources.truncCap": "częściowo: osiągnięto limit API przy {kept} rekordach — spróbuj mniejszego obszaru/promienia",
+  "sources.stale": "brak obserwacji po {date} — to źródło wygląda na opóźnione (najnowsze dane jeszcze nie dotarły)",
+  "sources.staleShort": "nic po {date}",
   "ctrl.customurls": "Krajowe bazy danych",
   "ctrl.customurlsReset": "Przywróć domyślne",
   "ctrl.customurlsHint": "Otwieraj dodatkowe strony dla kraju w popupach mapy. Kod kraju = ISO-3166 (np. NO, GB).",

@@ -1211,6 +1211,8 @@
   "sources.clamped": "vain sisimmät {km} km haettiin (API-raja)",
   "sources.trunc": "osittainen: saatiin {kept} / ~{total} tietuetta — kokeile pienempää aluetta/sädettä",
   "sources.truncCap": "osittainen: API-raja täyttyi {kept} tietueessa — kokeile pienempää aluetta/sädettä",
+  "sources.stale": "ei havaintoja {date} jälkeen — lähde näyttää viivästyneen (uusimmat havainnot eivät ole vielä tulleet)",
+  "sources.staleShort": "ei mitään {date} jälkeen",
   "ctrl.customurls": "Kansalliset tietokannat",
   "ctrl.customurlsReset": "Palauta oletukset",
   "ctrl.customurlsHint": "Avaa maalle lisäsivustoja kartan ponnahdusikkunoissa. Maakoodi = ISO-3166 (esim. NO, GB).",

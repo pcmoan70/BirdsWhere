@@ -1211,6 +1211,8 @@
   "sources.clamped": "prohledáno jen vnitřních {km} km (limit API)",
   "sources.trunc": "částečné: získáno {kept} z ~{total} záznamů — zkuste menší oblast/poloměr",
   "sources.truncCap": "částečné: dosažen limit API při {kept} záznamech — zkuste menší oblast/poloměr",
+  "sources.stale": "žádná pozorování po {date} — tento zdroj se zdá být zpožděný (nejnovější záznamy ještě nedorazily)",
+  "sources.staleShort": "nic po {date}",
   "ctrl.customurls": "Národní databáze",
   "ctrl.customurlsReset": "Obnovit výchozí",
   "ctrl.customurlsHint": "Otevři další weby pro zemi v popupech mapy. Kód země = ISO-3166 (např. NO, GB).",

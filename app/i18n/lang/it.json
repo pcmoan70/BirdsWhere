@@ -1211,6 +1211,8 @@
   "sources.clamped": "è stata cercata solo l'area interna di {km} km (limite API)",
   "sources.trunc": "parziale: ottenuti {kept} di ~{total} record — prova un'area/raggio più piccolo",
   "sources.truncCap": "parziale: limite API raggiunto a {kept} record — prova un'area/raggio più piccolo",
+  "sources.stale": "nessuna osservazione dopo il {date} — questa fonte sembra in ritardo (i dati più recenti non sono ancora arrivati)",
+  "sources.staleShort": "niente dopo il {date}",
   "ctrl.customurls": "Banche dati nazionali",
   "ctrl.customurlsReset": "Ripristina",
   "ctrl.customurlsHint": "Apri siti aggiuntivi per un paese nei popup della mappa. Codice paese = ISO-3166 (es. NO, GB).",

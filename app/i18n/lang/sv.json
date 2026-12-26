@@ -970,6 +970,8 @@
   "sources.clamped": "endast de innersta {km} km söktes (API-gräns)",
   "sources.trunc": "ofullständigt: hämtade {kept} av ~{total} poster – prova ett mindre område/radie",
   "sources.truncCap": "ofullständigt: API-taket nåddes vid {kept} poster – prova ett mindre område/radie",
+  "sources.stale": "inga observationer efter {date} — källan verkar försenad (de senaste fynden har inte kommit in ännu)",
+  "sources.staleShort": "inget efter {date}",
   "ctrl.gbifDatasets": "GBIF-dataset (hämtas separat)",
   "gbif.manage": "📚 Dataset…",
   "gbif.title": "GBIF-dataset",

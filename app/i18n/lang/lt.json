@@ -1211,6 +1211,8 @@
   "sources.clamped": "ieškota tik vidinių {km} km (API riba)",
   "sources.trunc": "dalinai: gauta {kept} iš ~{total} įrašų — pabandykite mažesnę teritoriją/spindulį",
   "sources.truncCap": "dalinai: pasiekta API riba ties {kept} įrašų — pabandykite mažesnę teritoriją/spindulį",
+  "sources.stale": "stebėjimų po {date} nėra — šis šaltinis, atrodo, vėluoja (naujausi duomenys dar neatėjo)",
+  "sources.staleShort": "nieko po {date}",
   "ctrl.customurls": "Nacionalinės duomenų bazės",
   "ctrl.customurlsReset": "Atstatyti",
   "ctrl.customurlsHint": "Atidaryti papildomas šalies svetaines žemėlapio iškvietimuose. Šalies kodas = ISO-3166 (pvz. NO, GB).",
